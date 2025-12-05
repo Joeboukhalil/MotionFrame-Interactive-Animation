@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Animation Creator</title>
+<style>
+  body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #eaeaea;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  #toolbar {
+    background: #333;
+    padding: 10px;
+    color: white;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  #toolbar button {
+    padding: 8px 12px;
+    border: none;
+    cursor: pointer;
+    border-radius: 5px;
+    background: #555;
+    color: white;
+  }
+
+  #toolbar button:hover {
+    background: #777;
+  }
+
+  #board {
+    flex: 1;
+    position: relative;
+    background: white;
+    overflow: hidden;
+  }
+
+  .shape {
+    position: absolute;
+    cursor: grab;
+    transform-origin: center center;
+  }
+
+  .circle { border-radius: 50%; }
+  .oval { border-radius: 50%; }
+
+  .triangle {
+    width: 0;
+    height: 0;
+    border-left: 40px solid transparent;
+    border-right: 40px solid transparent;
+    border-bottom: 70px solid red;
+  }
+
+  .selected {
+    outline: 3px solid blue;
+  }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <button onclick="addShape('square')">Square</button>
+  <button onclick="addShape('rectangle')">Rectangle</button>
+  <button onclick="addShape('circle')">Circle</button>
+  <button onclick="addShape('oval')">Oval</button>
+  <button onclick="addShape('triangle')">Triangle</button>
+  |
+  <button onclick="rotateSelected()">Rotate</button>
+  <button onclick="zoomSelected(1.1)">Zoom +</button>
+  <button onclick="zoomSelected(0.9)">Zoom -</button>
+  <button onclick="bringToTop()">Bring To Top</button>
+  <button onclick="undo()">Undo</button>
+  <button onclick="downloadImage()">Download</button>
+</div>
+
+<div id="board"></div>
+
+<script>
+let board = document.getElementById("board");
+let shapes = [];
+let selectedShape = null;
+let undoStack = [];
+let zCounter = 10;
+let html2ready = false;
+
+/*----------------------*
+ *     ADDING SHAPES    *
+ *----------------------*/
+function addShape(type) {
+  saveState();
+
+  let div = document.createElement("div");
+  div.classList.add("shape");
+
+  div.style.left = "100px";
+  div.style.top = "100px";
+  div.style.width = "80px";
+  div.style.height = "80px";
+  div.style.background = getRandomColor();
+  div.dataset.scale = 1;
+  div.dataset.angle = 0;
+  div.dataset.oval = "0";
+
+  if (type === "circle") div.classList.add("circle");
+  if (type === "oval") {
+    div.classList.add("circle", "oval");
+    div.dataset.oval = "1"; // mark as an oval
+  }
+  if (type === "triangle") {
+    div.classList.add("triangle");
+    div.style.background = "none";
+  }
+  if (type === "rectangle") div.style.width = "120px";
+
+  board.appendChild(div);
+  shapes.push(div);
+  makeDraggable(div);
+
+  div.addEventListener("click", function(e){
+    e.stopPropagation();
+    selectShape(div);
+  });
+}
+
+/*-----------------------------*
+ *   SELECT / UNSELECT SHAPES  *
+ *-----------------------------*/
+function selectShape(shape) {
+  if (selectedShape) selectedShape.classList.remove("selected");
+  selectedShape = shape;
+  shape.classList.add("selected");
+}
+
+board.addEventListener("click", () => {
+  if (selectedShape) selectedShape.classList.remove("selected");
+  selectedShape = null;
+});
+
+/*-----------------------------*
+ *        DRAGGING LOGIC       *
+ *-----------------------------*/
+function makeDraggable(el) {
+  let offsetX, offsetY;
+
+  el.onmousedown = (e) => {
+    if (e.target !== el) return;
+
+    saveState();
+    selectShape(el);
+
+    offsetX = e.clientX - el.offsetLeft;
+    offsetY = e.clientY - el.offsetTop;
+
+    document.onmousemove = (event) => {
+      el.style.left = (event.clientX - offsetX) + "px";
+      el.style.top = (event.clientY - offsetY) + "px";
+    };
+
+    document.onmouseup = () => {
+      document.onmousemove = null;
+      document.onmouseup = null;
+    };
+  };
+}
+
+/*-----------------------------*
+ * KEEP OVAL SHAPE ON ROTATE   *
+ *-----------------------------*/
+function applyTransform(el) {
+  let angle = el.dataset.angle || 0;
+  let scale = el.dataset.scale || 1;
+
+  let ovalFix = el.dataset.oval === "1" ? "scaleX(1.7)" : "";
+
+  el.style.transform = `${ovalFix} rotate(${angle}deg) scale(${scale})`;
+}
+
+/*-----------------------------*
+ *          ROTATION           *
+ *-----------------------------*/
+function rotateSelected() {
+  if (!selectedShape) return;
+
+  saveState();
+  let angle = parseFloat(selectedShape.dataset.angle) || 0;
+  angle += 20;
+  selectedShape.dataset.angle = angle;
+
+  applyTransform(selectedShape);
+}
+
+/*-----------------------------*
+ *           ZOOM              *
+ *-----------------------------*/
+function zoomSelected(scaleFactor) {
+  if (!selectedShape) return;
+
+  saveState();
+  let scale = parseFloat(selectedShape.dataset.scale) || 1;
+  scale *= scaleFactor;
+  selectedShape.dataset.scale = scale;
+
+  applyTransform(selectedShape);
+}
+
+/*-----------------------------*
+ *      BRING TO TOP FIXED     *
+ *-----------------------------*/
+function bringToTop() {
+  if (!selectedShape) return;
+  saveState();
+  zCounter++;
+  selectedShape.style.zIndex = zCounter;
+}
+
+/*-----------------------------*
+ *           UNDO              *
+ *-----------------------------*/
+function saveState() {
+  undoStack.push(board.innerHTML);
+}
+
+function undo() {
+  if (undoStack.length === 0) return;
+
+  board.innerHTML = undoStack.pop();
+  restoreShapeEvents();
+}
+
+function restoreShapeEvents() {
+  shapes = Array.from(document.querySelectorAll(".shape"));
+  shapes.forEach(s => {
+    makeDraggable(s);
+    s.addEventListener("click", e => {
+      e.stopPropagation();
+      selectShape(s);
+    });
+  });
+}
+
+/*-----------------------------*
+ *       DOWNLOAD IMAGE        *
+ *-----------------------------*/
+function downloadImage() {
+  if (!html2ready) {
+    alert("Image tool is still loading. Try again in 1 second.");
+    return;
+  }
+
+  html2canvas(board).then(canvas => {
+    let link = document.createElement("a");
+    link.download = "animation.png";
+    link.href = canvas.toDataURL();
+    link.click();
+  });
+}
+
+/*-----------------------------*
+ *       RANDOM COLOR          *
+ *-----------------------------*/
+function getRandomColor() {
+  return "#" + Math.floor(Math.random() * 16777215).toString(16);
+}
+
+/* Load html2canvas and wait until ready */
+let script = document.createElement("script");
+script.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+script.onload = () => html2ready = true;
+document.body.appendChild(script);
+</script>
+
+</body>
+</html>
