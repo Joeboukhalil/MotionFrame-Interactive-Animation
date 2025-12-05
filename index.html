@@ -49,7 +49,7 @@
   }
 
   .circle { border-radius: 50%; }
-  .oval { border-radius: 50%; }
+  .oval { border-radius: 50%; transform: scaleX(1.7); }
 
   .triangle {
     width: 0;
@@ -79,6 +79,7 @@
   <button onclick="bringToTop()">Bring To Top</button>
   <button onclick="undo()">Undo</button>
   <button onclick="downloadImage()">Download</button>
+  <button onclick="window.location.href='animation_mobile.html'">mobile Page</button>
 </div>
 
 <div id="board"></div>
@@ -89,7 +90,6 @@ let shapes = [];
 let selectedShape = null;
 let undoStack = [];
 let zCounter = 10;
-let html2ready = false;
 
 /*----------------------*
  *     ADDING SHAPES    *
@@ -105,20 +105,12 @@ function addShape(type) {
   div.style.width = "80px";
   div.style.height = "80px";
   div.style.background = getRandomColor();
-  div.dataset.scale = 1;
-  div.dataset.angle = 0;
-  div.dataset.oval = "0";
 
   if (type === "circle") div.classList.add("circle");
-  if (type === "oval") {
-    div.classList.add("circle", "oval");
-    div.dataset.oval = "1"; // mark as an oval
-  }
-  if (type === "triangle") {
-    div.classList.add("triangle");
-    div.style.background = "none";
-  }
+  if (type === "oval") div.classList.add("circle", "oval");
+  if (type === "triangle") div.classList.add("triangle"), div.style.background = "none";
   if (type === "rectangle") div.style.width = "120px";
+  if (type === "square") {} // already square
 
   board.appendChild(div);
   shapes.push(div);
@@ -172,29 +164,16 @@ function makeDraggable(el) {
 }
 
 /*-----------------------------*
- * KEEP OVAL SHAPE ON ROTATE   *
- *-----------------------------*/
-function applyTransform(el) {
-  let angle = el.dataset.angle || 0;
-  let scale = el.dataset.scale || 1;
-
-  let ovalFix = el.dataset.oval === "1" ? "scaleX(1.7)" : "";
-
-  el.style.transform = `${ovalFix} rotate(${angle}deg) scale(${scale})`;
-}
-
-/*-----------------------------*
  *          ROTATION           *
  *-----------------------------*/
 function rotateSelected() {
   if (!selectedShape) return;
 
   saveState();
-  let angle = parseFloat(selectedShape.dataset.angle) || 0;
+  let angle = selectedShape.dataset.angle ? parseFloat(selectedShape.dataset.angle) : 0;
   angle += 20;
   selectedShape.dataset.angle = angle;
-
-  applyTransform(selectedShape);
+  selectedShape.style.transform = `rotate(${angle}deg)`;
 }
 
 /*-----------------------------*
@@ -204,11 +183,13 @@ function zoomSelected(scaleFactor) {
   if (!selectedShape) return;
 
   saveState();
-  let scale = parseFloat(selectedShape.dataset.scale) || 1;
+  let scale = selectedShape.dataset.scale ? parseFloat(selectedShape.dataset.scale) : 1;
   scale *= scaleFactor;
   selectedShape.dataset.scale = scale;
 
-  applyTransform(selectedShape);
+  let angle = selectedShape.dataset.angle ? selectedShape.dataset.angle : 0;
+
+  selectedShape.style.transform = `rotate(${angle}deg) scale(${scale})`;
 }
 
 /*-----------------------------*
@@ -250,11 +231,6 @@ function restoreShapeEvents() {
  *       DOWNLOAD IMAGE        *
  *-----------------------------*/
 function downloadImage() {
-  if (!html2ready) {
-    alert("Image tool is still loading. Try again in 1 second.");
-    return;
-  }
-
   html2canvas(board).then(canvas => {
     let link = document.createElement("a");
     link.download = "animation.png";
@@ -270,10 +246,9 @@ function getRandomColor() {
   return "#" + Math.floor(Math.random() * 16777215).toString(16);
 }
 
-/* Load html2canvas and wait until ready */
+/* Load html2canvas for screenshot */
 let script = document.createElement("script");
 script.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
-script.onload = () => html2ready = true;
 document.body.appendChild(script);
 </script>
 

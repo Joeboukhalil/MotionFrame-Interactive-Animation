@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Animation Creator</title>
+<style>
+  body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #eaeaea;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  #toolbar {
+    background: #333;
+    padding: 10px;
+    color: white;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  #toolbar button {
+    padding: 8px 12px;
+    border: none;
+    cursor: pointer;
+    border-radius: 5px;
+    background: #555;
+    color: white;
+  }
+
+  #toolbar button:hover {
+    background: #777;
+  }
+
+  #board {
+    flex: 1;
+    position: relative;
+    background: white;
+    overflow: hidden;
+    touch-action: none; /* Prevent default scrolling on touch devices */
+  }
+
+  .shape {
+    position: absolute;
+    cursor: grab;
+    transform-origin: center center;
+  }
+
+  .circle { border-radius: 50%; }
+  .oval { border-radius: 50%; transform: scaleX(1.7); }
+
+  .triangle {
+    width: 0;
+    height: 0;
+    border-left: 40px solid transparent;
+    border-right: 40px solid transparent;
+    border-bottom: 70px solid red;
+  }
+
+  .selected {
+    outline: 3px solid blue;
+  }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <button onclick="addShape('square')">Square</button>
+  <button onclick="addShape('rectangle')">Rectangle</button>
+  <button onclick="addShape('circle')">Circle</button>
+  <button onclick="addShape('oval')">Oval</button>
+  <button onclick="addShape('triangle')">Triangle</button>
+  |
+  <button onclick="rotateSelected()">Rotate</button>
+  <button onclick="zoomSelected(1.1)">Zoom +</button>
+  <button onclick="zoomSelected(0.9)">Zoom -</button>
+  <button onclick="bringToTop()">Bring To Top</button>
+  <button onclick="undo()">Undo</button>
+  <button onclick="downloadImage()">Download</button>
+  <button onclick="window.location.href='index.html'">laptop page</button>
+</div>
+
+<div id="board"></div>
+
+<script>
+let board = document.getElementById("board");
+let shapes = [];
+let selectedShape = null;
+let undoStack = [];
+let zCounter = 10;
+
+/*----------------------*
+ *     ADDING SHAPES    *
+ *----------------------*/
+function addShape(type) {
+  saveState();
+
+  let div = document.createElement("div");
+  div.classList.add("shape");
+
+  div.style.left = "100px";
+  div.style.top = "100px";
+  div.style.width = "80px";
+  div.style.height = "80px";
+  div.style.background = getRandomColor();
+
+  if (type === "circle") div.classList.add("circle");
+  if (type === "oval") div.classList.add("circle", "oval");
+  if (type === "triangle") div.classList.add("triangle"), div.style.background = "none";
+  if (type === "rectangle") div.style.width = "120px";
+  if (type === "square") {} // already square
+
+  board.appendChild(div);
+  shapes.push(div);
+  makeDraggable(div);
+
+  div.addEventListener("click", function(e){
+    e.stopPropagation();
+    selectShape(div);
+  });
+}
+
+/*-----------------------------*
+ *   SELECT / UNSELECT SHAPES  *
+ *-----------------------------*/
+function selectShape(shape) {
+  if (selectedShape) selectedShape.classList.remove("selected");
+  selectedShape = shape;
+  shape.classList.add("selected");
+}
+
+board.addEventListener("click", () => {
+  if (selectedShape) selectedShape.classList.remove("selected");
+  selectedShape = null;
+});
+
+/*-----------------------------*
+ *        DRAGGING LOGIC       *
+ *  (mouse + touch support)     *
+ *-----------------------------*/
+function makeDraggable(el) {
+  let offsetX, offsetY;
+
+  function dragStart(x, y) {
+    saveState();
+    selectShape(el);
+    offsetX = x - el.offsetLeft;
+    offsetY = y - el.offsetTop;
+  }
+
+  function dragMove(x, y) {
+    el.style.left = (x - offsetX) + "px";
+    el.style.top = (y - offsetY) + "px";
+  }
+
+  // Mouse Events
+  el.onmousedown = (e) => {
+    if (e.target !== el) return;
+    dragStart(e.clientX, e.clientY);
+
+    document.onmousemove = (event) => dragMove(event.clientX, event.clientY);
+    document.onmouseup = () => { document.onmousemove = null; document.onmouseup = null; };
+  };
+
+  // Touch Events
+  el.ontouchstart = (e) => {
+    if (e.target !== el) return;
+    let touch = e.touches[0];
+    dragStart(touch.clientX, touch.clientY);
+
+    function touchMoveHandler(ev) {
+      let t = ev.touches[0];
+      dragMove(t.clientX, t.clientY);
+    }
+
+    function touchEndHandler() {
+      document.removeEventListener("touchmove", touchMoveHandler);
+      document.removeEventListener("touchend", touchEndHandler);
+    }
+
+    document.addEventListener("touchmove", touchMoveHandler, {passive:false});
+    document.addEventListener("touchend", touchEndHandler);
+  };
+}
+
+/*-----------------------------*
+ *          ROTATION           *
+ *-----------------------------*/
+function rotateSelected() {
+  if (!selectedShape) return;
+
+  saveState();
+  let angle = selectedShape.dataset.angle ? parseFloat(selectedShape.dataset.angle) : 0;
+  angle += 20;
+  selectedShape.dataset.angle = angle;
+  selectedShape.style.transform = `rotate(${angle}deg)`;
+}
+
+/*-----------------------------*
+ *           ZOOM              *
+ *-----------------------------*/
+function zoomSelected(scaleFactor) {
+  if (!selectedShape) return;
+
+  saveState();
+  let scale = selectedShape.dataset.scale ? parseFloat(selectedShape.dataset.scale) : 1;
+  scale *= scaleFactor;
+  selectedShape.dataset.scale = scale;
+
+  let angle = selectedShape.dataset.angle ? selectedShape.dataset.angle : 0;
+
+  selectedShape.style.transform = `rotate(${angle}deg) scale(${scale})`;
+}
+
+/*-----------------------------*
+ *      BRING TO TOP FIXED     *
+ *-----------------------------*/
+function bringToTop() {
+  if (!selectedShape) return;
+  saveState();
+  zCounter++;
+  selectedShape.style.zIndex = zCounter;
+}
+
+/*-----------------------------*
+ *           UNDO              *
+ *-----------------------------*/
+function saveState() {
+  undoStack.push(board.innerHTML);
+}
+
+function undo() {
+  if (undoStack.length === 0) return;
+
+  board.innerHTML = undoStack.pop();
+  restoreShapeEvents();
+}
+
+function restoreShapeEvents() {
+  shapes = Array.from(document.querySelectorAll(".shape"));
+  shapes.forEach(s => {
+    makeDraggable(s);
+    s.addEventListener("click", e => {
+      e.stopPropagation();
+      selectShape(s);
+    });
+  });
+}
+
+/*-----------------------------*
+ *       DOWNLOAD IMAGE        *
+ *-----------------------------*/
+function downloadImage() {
+  html2canvas(board).then(canvas => {
+    let link = document.createElement("a");
+    link.download = "animation.png";
+    link.href = canvas.toDataURL();
+    link.click();
+  });
+}
+
+/*-----------------------------*
+ *       RANDOM COLOR          *
+ *-----------------------------*/
+function getRandomColor() {
+  return "#" + Math.floor(Math.random() * 16777215).toString(16);
+}
+
+/* Load html2canvas for screenshot */
+let script = document.createElement("script");
+script.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+document.body.appendChild(script);
+</script>
+
+</body>
+</html>
